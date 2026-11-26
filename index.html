@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Treasure Boxes</title>
+<style>
+:root{--bg:#f1efe9;--fg:#1b1b1b;--card:#ffffff;--bd:#d9d4c8;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#15140f;--fg:#f2f0ea;--card:#221f17;--bd:#3a372d;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#15140f;--fg:#f2f0ea;--card:#221f17;--bd:#3a372d;color-scheme:dark}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:18px}
+h1{margin:0 0 4px;font-size:24px;text-align:center}
+.sub{margin:0 0 18px;font-size:15px;opacity:.75;text-align:center}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;width:min(92vw,420px)}
+.box{position:relative;background:var(--card);border:1px solid var(--bd);border-radius:18px;padding:10px 6px 8px;cursor:pointer;text-align:center;-webkit-tap-highlight-color:transparent;user-select:none;opacity:1;transition:opacity .4s,transform .4s}
+.box.enter{opacity:0;transform:scale(.85)}
+.box.done{cursor:default}
+.box::before{content:"";position:absolute;inset:0;border-radius:18px;background:radial-gradient(circle at 50% 45%,rgba(255,210,70,.55),rgba(255,210,70,0) 65%);opacity:0;transition:opacity .5s;pointer-events:none}
+.box.open::before{opacity:1}
+.chest{width:100%;display:block;overflow:visible}
+.lid{transform-box:fill-box;transform-origin:0% 100%;transition:transform .45s cubic-bezier(.3,1.6,.5,1)}
+.box.open .lid{transform:translate(-6px,-24px) rotate(-32deg)}
+.glow{opacity:0;transition:opacity .4s}
+.box.open .glow{opacity:1}
+.noanim,.noanim .lid,.noanim .glow,.noanim::before{transition:none!important}
+.box.shake .chest{animation:shake .65s ease-in-out}
+@keyframes shake{0%,100%{transform:translate(0,0) rotate(0)}12%{transform:translate(-5px,0) rotate(-6deg)}25%{transform:translate(5px,0) rotate(6deg)}38%{transform:translate(-6px,0) rotate(-7deg)}50%{transform:translate(6px,0) rotate(7deg)}63%{transform:translate(-4px,0) rotate(-5deg)}76%{transform:translate(4px,0) rotate(5deg)}88%{transform:translate(-2px,0) rotate(-2deg)}}
+.cap{min-height:50px;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:16px;line-height:1.2;padding:0 4px}
+.cap.pop{animation:pop .5s cubic-bezier(.3,1.7,.5,1)}
+@keyframes pop{from{transform:scale(.2);opacity:0}to{transform:scale(1);opacity:1}}
+.cap .em{font-size:22px;margin-right:6px}
+.fx{position:absolute;left:50%;top:38%;width:0;height:0;pointer-events:none}
+.spark{position:absolute;width:10px;height:10px;margin:-5px 0 0 -5px;border-radius:50%;background:#ffd23f;box-shadow:0 0 8px #ffb300}
+.status{margin-top:18px;font-size:16px;min-height:44px;text-align:center;max-width:min(92vw,420px)}
+.status.end{font-weight:700;font-size:18px;background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:12px 16px}
+.svgdefs{position:absolute;width:0;height:0}
+</style>
+</head>
+<body>
+<svg class="svgdefs" aria-hidden="true"><defs>
+  <linearGradient id="wood" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#a8642a"/><stop offset="1" stop-color="#6e3d17"/></linearGradient>
+  <linearGradient id="lidg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#c47a36"/><stop offset="1" stop-color="#8a5120"/></linearGradient>
+  <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe27a"/><stop offset="1" stop-color="#d49a10"/></linearGradient>
+  <radialGradient id="glowg" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#fff6b0"/><stop offset="1" stop-color="#ffb300"/></radialGradient>
+</defs></svg>
+
+<h1>Treasure Boxes</h1>
+<p class="sub">Tap a box to open it</p>
+<div class="grid" id="grid"></div>
+<div class="status" id="status"></div>
+
+<script>
+(function(){
+  var KEY = 'treasure_boxes_state';
+  var PRIZES = {
+    coin:  {em:'🪙', t:'50 Adpulse coin'},
+    cash:  {em:'💰', t:'$10,000'},
+    bonus: {em:'🎁', t:'One more treasure box!'},
+    empty: {em:'📭', t:'Empty box'}
+  };
+  var grid = document.getElementById('grid'), statusEl = document.getElementById('status');
+  var state, busy = false, mem = null;
+
+  function today(){
+    var d = new Date();
+    return d.getFullYear() + '-' + ('0'+(d.getMonth()+1)).slice(-2) + '-' + ('0'+d.getDate()).slice(-2);
+  }
+  function load(){
+    var raw = null;
+    try{ raw = localStorage.getItem(KEY); }catch(e){ raw = mem; }
+    if(raw){ try{ var s = JSON.parse(raw); if(s && s.date === today() && s.boxes) return s; }catch(e){} }
+    return null;
+  }
+  function save(){
+    var raw = JSON.stringify(state);
+    mem = raw;
+    try{ localStorage.setItem(KEY, raw); }catch(e){}
+  }
+  function shuffle(a){
+    for(var i=a.length-1;i>0;i--){ var j = Math.floor(Math.random()*(i+1)); var t=a[i]; a[i]=a[j]; a[j]=t; }
+    return a;
+  }
+  function newGame(){
+    var p = shuffle(['coin','cash','bonus','empty']);
+    return {date: today(), boxes: p.map(function(x){ return {p:x, o:false}; })};
+  }
+
+  var CHEST = '<svg class="chest" viewBox="0 0 120 100" aria-hidden="true">' +
+    '<ellipse cx="60" cy="96" rx="48" ry="4" fill="rgba(0,0,0,.18)"/>' +
+    '<rect x="10" y="46" width="100" height="48" rx="6" fill="url(#wood)"/>' +
+    '<rect x="14" y="46" width="92" height="9" fill="#2a1608"/>' +
+    '<ellipse class="glow" cx="60" cy="48" rx="42" ry="7" fill="url(#glowg)"/>' +
+    '<rect x="28" y="46" width="10" height="48" fill="url(#gold)"/><rect x="82" y="46" width="10" height="48" fill="url(#gold)"/>' +
+    '<rect x="10" y="86" width="100" height="8" rx="4" fill="#4d290e"/>' +
+    '<g class="lid">' +
+      '<path d="M10 48 V32 Q10 12 60 12 Q110 12 110 32 V48 Z" fill="url(#lidg)"/>' +
+      '<rect x="28" y="14" width="10" height="34" fill="url(#gold)"/><rect x="82" y="14" width="10" height="34" fill="url(#gold)"/>' +
+      '<rect x="10" y="42" width="100" height="6" fill="#4d290e"/>' +
+      '<rect x="51" y="38" width="18" height="16" rx="3" fill="url(#gold)" stroke="#8a6410" stroke-width="1.5"/>' +
+      '<circle cx="60" cy="45" r="2.6" fill="#5a3a08"/>' +
+    '</g></svg>';
+
+  function captionHTML(p){ return '<span class="em">'+PRIZES[p].em+'</span><span>'+PRIZES[p].t+'</span>'; }
+
+  function makeBox(i, restore, animateIn){
+    var b = state.boxes[i];
+    var el = document.createElement('div');
+    el.className = 'box' + (animateIn ? ' enter' : '');
+    el.setAttribute('role','button');
+    el.setAttribute('aria-label','Treasure box');
+    el.innerHTML = CHEST + '<div class="fx"></div><div class="cap"></div>';
+    if(b.o){
+      el.classList.add('noanim','open','done');
+      el.querySelector('.cap').innerHTML = captionHTML(b.p);
+      setTimeout(function(){ el.classList.remove('noanim'); },50);
+    }
+    el.addEventListener('click', function(){ openBox(i, el); });
+    grid.appendChild(el);
+    if(animateIn){ requestAnimationFrame(function(){ requestAnimationFrame(function(){ el.classList.remove('enter'); }); }); }
+    return el;
+  }
+
+  function burst(el){
+    var fx = el.querySelector('.fx');
+    for(var k=0;k<18;k++){
+      var s = document.createElement('span'); s.className = 'spark';
+      var ang = Math.random()*Math.PI*2, dist = 40 + Math.random()*55;
+      var dx = Math.cos(ang)*dist, dy = Math.sin(ang)*dist - 20;
+      fx.appendChild(s);
+      s.animate([
+        {transform:'translate(0,0) scale(1)', opacity:1},
+        {transform:'translate('+dx+'px,'+dy+'px) scale(0)', opacity:0}
+      ], {duration: 700 + Math.random()*400, easing:'ease-out'});
+      (function(n){ setTimeout(function(){ if(n.parentNode) n.parentNode.removeChild(n); }, 1200); })(s);
+    }
+  }
+
+  function remaining(){
+    var n = 0; for(var i=0;i<state.boxes.length;i++){ if(!state.boxes[i].o) n++; } return n;
+  }
+  function updateStatus(){
+    var left = remaining();
+    if(left === 0){
+      statusEl.className = 'status end';
+      statusEl.textContent = 'All boxes opened. Try again tomorrow!';
+    }else{
+      statusEl.className = 'status';
+      statusEl.textContent = 'Boxes left: ' + left;
+    }
+  }
+
+  function openBox(i, el){
+    var b = state.boxes[i];
+    if(busy || b.o) return;
+    busy = true;
+    el.classList.add('shake');
+    setTimeout(function(){
+      el.classList.remove('shake');
+      el.classList.add('open','done');
+      burst(el);
+      var cap = el.querySelector('.cap');
+      cap.innerHTML = captionHTML(b.p);
+      cap.classList.add('pop');
+      b.o = true;
+
+      if(b.p === 'bonus'){
+        // the bonus box is a fresh box holding coin, $10,000 or empty
+        var pool = ['coin','cash','empty'];
+        state.boxes.push({p: pool[Math.floor(Math.random()*pool.length)], o:false});
+        save(); updateStatus();
+        setTimeout(function(){
+          makeBox(state.boxes.length-1, false, true);
+          updateStatus();
+          busy = false;
+        }, 1300);
+      }else{
+        save(); updateStatus();
+        busy = false;
+      }
+    }, 680);
+  }
+
+  state = load() || newGame();
+  save();
+  for(var i=0;i<state.boxes.length;i++){ makeBox(i, true, false); }
+  updateStatus();
+})();
+</script>
+</body>
+</html>
